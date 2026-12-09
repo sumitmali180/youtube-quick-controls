@@ -1,5 +1,6 @@
 .agents/
 .planning/
+.impeccable/
 tests/
 GEMINI.md
 new_ideas.md

@@ -217,6 +217,56 @@ ytd-app[dark] .yqc-root,
   overflow: hidden !important;
 }
 
+/* Video-only :fullscreen sizing safeguard when #movie_player is fullscreened directly */
+.html5-video-player:fullscreen {
+  inline-size: 100% !important;
+  block-size: 100% !important;
+  background-color: #000000 !important;
+}
+
+.html5-video-player:fullscreen .html5-video-container {
+  inline-size: 100% !important;
+  block-size: 100% !important;
+}
+
+.html5-video-player:fullscreen video.html5-main-video:not(.yqc-video-display) {
+  inline-size: 100% !important;
+  block-size: 100% !important;
+  inset: 0 !important;
+  object-fit: contain !important;
+}
+
+/* Suppress YouTube's "Full screen is unavailable" tooltip/popup during video-only fullscreen */
+[data-yqc-hidden-unavail='true'] {
+  display: none !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Auto-hide YouTube native controls + cursor during video-only fullscreen idle */
+#movie_player[data-yqc-fs-autohide='true'] {
+  cursor: none !important;
+}
+
+#movie_player[data-yqc-fs-autohide='true'] .ytp-chrome-bottom,
+#movie_player[data-yqc-fs-autohide='true'] .ytp-chrome-top,
+#movie_player[data-yqc-fs-autohide='true'] .ytp-gradient-bottom,
+#movie_player[data-yqc-fs-autohide='true'] .ytp-gradient-top,
+#movie_player[data-yqc-fs-autohide='true'] .ytp-fullscreen-quick-actions {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #movie_player[data-yqc-fs-autohide='true'] .ytp-chrome-bottom,
+  #movie_player[data-yqc-fs-autohide='true'] .ytp-chrome-top,
+  #movie_player[data-yqc-fs-autohide='true'] .ytp-gradient-bottom,
+  #movie_player[data-yqc-fs-autohide='true'] .ytp-gradient-top,
+  #movie_player[data-yqc-fs-autohide='true'] .ytp-fullscreen-quick-actions {
+    transition: opacity 280ms ease-in !important;
+  }
+}
+
 video.yqc-video-display[data-yqc-display='fit'],
 video.yqc-video-display[data-yqc-display='stretch'],
 video.yqc-video-display[data-yqc-display='fill'] {

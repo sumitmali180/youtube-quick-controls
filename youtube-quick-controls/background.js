@@ -9,18 +9,21 @@ const DEFAULT_SETTINGS = Object.freeze({
   enabled: true,
   defaultSpeed: 1.0,
   defaultQuality: 'auto',
-  autoApply: true
+  autoApply: true,
+  autoFullscreen: true
 });
 
 /**
  * Clamp and validate settings object against supported schema bounds.
  * @param {Record<string, unknown>} raw
- * @returns {{ enabled: boolean, defaultSpeed: number, defaultQuality: string, autoApply: boolean }}
+ * @returns {{ enabled: boolean, defaultSpeed: number, defaultQuality: string, autoApply: boolean, autoFullscreen: boolean }}
  */
 function sanitizeSettings(raw) {
   const input = raw && typeof raw === 'object' ? raw : {};
   const enabled = typeof input.enabled === 'boolean' ? input.enabled : DEFAULT_SETTINGS.enabled;
   const autoApply = typeof input.autoApply === 'boolean' ? input.autoApply : DEFAULT_SETTINGS.autoApply;
+  const autoFullscreen =
+    typeof input.autoFullscreen === 'boolean' ? input.autoFullscreen : DEFAULT_SETTINGS.autoFullscreen;
 
   const parsedSpeed = Number(input.defaultSpeed);
   const defaultSpeed =
@@ -45,7 +48,7 @@ function sanitizeSettings(raw) {
       ? input.defaultQuality
       : DEFAULT_SETTINGS.defaultQuality;
 
-  return { enabled, defaultSpeed, defaultQuality, autoApply };
+  return { enabled, defaultSpeed, defaultQuality, autoApply, autoFullscreen };
 }
 
 /**

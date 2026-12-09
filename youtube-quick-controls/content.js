@@ -23,7 +23,8 @@
     enabled: true,
     defaultSpeed: 1.0,
     defaultQuality: 'auto',
-    autoApply: true
+    autoApply: true,
+    autoFullscreen: true
   });
 
   const STANDARD_SPEEDS = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
@@ -295,6 +296,10 @@
       this.displayMode = 'original';
       this.zoomScale = 1.0;
       this.zoomCleanupTimer = null;
+      this.pendingAutoFullscreen = null;
+      this.autoFullscreenAttemptedForKey = null;
+      this.canAutoFullscreenOnSpa = false;
+      this.isVideoOnlyFullscreen = false;
       this.lastVideoKey = null;
       this.lastUrlHref = typeof location === 'object' ? location.href : '';
       this.appliedDefaultSpeedForKey = null;
@@ -359,7 +364,7 @@
       window.addEventListener(
         'yt-navigate-finish',
         () => {
-          this.refreshContext({ applyDefaultsIfNew: true });
+          this.refreshContext({ applyDefaultsIfNew: true, isSpaNavigation: true });
         },
         { signal }
       );
@@ -375,10 +380,83 @@
       window.addEventListener(
         'popstate',
         () => {
-          this.refreshContext({ applyDefaultsIfNew: true });
+          this.refreshContext({ applyDefaultsIfNew: true, isPopstate: true });
         },
         { signal }
       );
+
+      const isEditableTarget = (el) => {
+        if (!el || typeof el.closest !== 'function') return false;
+        if (el.isContentEditable) return true;
+        return Boolean(el.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'));
+      };
+
+      const handleDocumentClick = (event) => {
+        if (
+          this.isVideoOnlyFullscreen &&
+          (document.fullscreenElement || document.webkitFullscreenElement) &&
+          event.target?.closest?.('button.ytp-fullscreen-button, .ytp-fullscreen-button')
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          event.stopImmediatePropagation();
+          void this.exitVideoOnlyFullscreen();
+          return;
+        }
+        if (!this.settingsStore.settings.autoFullscreen) return;
+        if (event.isTrusted === false) return;
+        if (event.button !== undefined && event.button !== 0) return;
+        if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        const target = event.target;
+        if (!target || typeof target.closest !== 'function') return;
+        if (this.hostEl && this.hostEl.contains(target)) return;
+        if (
+          target.closest(
+            'button, ytd-menu-renderer, ytd-button-renderer, ytd-toggle-button-renderer, ytd-thumbnail-overlay-toggle-button-renderer, tp-yt-paper-button, .ytp-chrome-bottom, .ytp-fullscreen-quick-actions'
+          )
+        ) {
+          return;
+        }
+        const link = target.closest('a[href]');
+        if (link) {
+          try {
+            const resolved = new URL(link.getAttribute('href'), location.href);
+            if (resolved.origin === location.origin && resolved.pathname.startsWith('/watch')) {
+              const v = resolved.searchParams.get('v') || '';
+              this.pendingAutoFullscreen = {
+                key: v ? `watch:${v}` : null,
+                at: Date.now()
+              };
+            }
+          } catch {
+            // Ignore malformed href.
+          }
+          return;
+        }
+        const videoCard = target.closest(
+          'ytd-rich-item-renderer, ytd-video-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, ytd-playlist-video-renderer, ytd-playlist-panel-video-renderer, .ytp-videowall-still, .ytp-ce-element, .yt-lockup-view-model'
+        );
+        if (videoCard) {
+          this.pendingAutoFullscreen = {
+            key: null,
+            at: Date.now()
+          };
+        }
+      };
+      window.addEventListener('click', handleDocumentClick, { capture: true, signal });
+
+      const handleFullscreenExitKeydown = (event) => {
+        if (!this.isVideoOnlyFullscreen) return;
+        if (!document.fullscreenElement && !document.webkitFullscreenElement) return;
+        if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+        if (event.key !== 'f' && event.key !== 'F') return;
+        if (isEditableTarget(event.target)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        void this.exitVideoOnlyFullscreen();
+      };
+      window.addEventListener('keydown', handleFullscreenExitKeydown, { capture: true, signal });
 
       const handleFsChange = () => {
         this.handleFullscreenTransition();
@@ -401,7 +479,7 @@
           this.lastUrlHref = location.href;
           clearTimeout(this.debounceTimer);
           this.debounceTimer = setTimeout(() => {
-            this.refreshContext({ applyDefaultsIfNew: true });
+            this.refreshContext({ applyDefaultsIfNew: true, isSpaNavigation: true });
           }, 60);
           return;
         }
@@ -409,6 +487,9 @@
         this.debounceTimer = setTimeout(() => {
           const prevVideo = this.videoEl;
           this.ensureMounted();
+          if (this.isVideoOnlyFullscreen) {
+            this.suppressUnavailableFullscreenNotice();
+          }
           if (this.mode === 'shorts' && this.videoEl && this.videoEl !== prevVideo) {
             this.manualSpeedOverride = false;
             this.manualQualityOverride = false;
@@ -442,6 +523,11 @@
     }
 
     handleFullscreenTransition() {
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        this.isVideoOnlyFullscreen = false;
+        this.setIdleHidden(false);
+        this.suppressUnavailableFullscreenNotice();
+      }
       this.stopFullscreenKeepalive();
       this.ensureMounted();
       // YouTube may render .ytp-fullscreen-quick-actions slightly asynchronously after fullscreenchange
@@ -449,6 +535,9 @@
         setTimeout(() => {
           if (this.lifecycleAbort?.signal.aborted) return;
           this.ensureMounted();
+          if (this.isVideoOnlyFullscreen) {
+            this.suppressUnavailableFullscreenNotice();
+          }
         }, delay);
       }
       void this.fetchAndUpdateQualityState({ tryApplyDefaults: false });
@@ -500,6 +589,10 @@
     }
 
     handleSettingsUpdate(settings) {
+      if (!settings.autoFullscreen) {
+        this.pendingAutoFullscreen = null;
+        this.canAutoFullscreenOnSpa = false;
+      }
       if (!settings.enabled) {
         this.unmountControls();
         return;
@@ -579,6 +672,7 @@
       this.videoEl.addEventListener(
         'loadedmetadata',
         () => {
+          this.maybeAutoFullscreen();
           void this.fetchAndUpdateQualityState({ tryApplyDefaults: true });
         },
         { signal }
@@ -587,6 +681,7 @@
       this.videoEl.addEventListener(
         'playing',
         () => {
+          this.maybeAutoFullscreen();
           const settings = this.settingsStore.settings;
           if (
             settings.enabled &&
@@ -697,7 +792,16 @@
           likeEl.closest('.ytp-overlay-bottom-right') ||
           likeEl.closest('.ytp-fullscreen-quick-actions') ||
           likeEl.parentElement;
-        if (quickActions) {
+        const qaContainer = likeEl.closest('.ytp-fullscreen-quick-actions');
+        let qaVisible = true;
+        try {
+          if (qaContainer && getComputedStyle(qaContainer).display === 'none') {
+            qaVisible = false;
+          }
+        } catch {
+          qaVisible = true;
+        }
+        if (quickActions && qaVisible) {
           const wrapper =
             likeEl.closest('segmented-like-dislike-button-view-model, like-button-view-model, button-view-model') ||
             likeEl;
@@ -851,6 +955,7 @@
       if (!this.settingsStore.settings.enabled) {
         this.bindVideoElement(null);
         this.unmountControls();
+        this.maybeAutoFullscreen();
         return false;
       }
 
@@ -866,6 +971,7 @@
           this.bindVideoElement(null);
           this.unmountControls();
         }
+        this.maybeAutoFullscreen();
         return false;
       }
 
@@ -885,11 +991,13 @@
           this.activeAnchor = anchor;
           this.alignHostWithAnchor(this.hostEl, anchor);
           this.bindActivityTargets();
+          this.maybeAutoFullscreen();
           return true;
         }
       }
 
       this.buildAndAttachHost(anchor);
+      this.maybeAutoFullscreen();
       return true;
     }
 
@@ -901,22 +1009,48 @@
     }
 
     isInteractionActive() {
+      let hoveringNativeChrome = false;
+      if (this.isVideoOnlyFullscreen && (document.fullscreenElement || document.webkitFullscreenElement)) {
+        try {
+          const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+          const chromeBottom = fsEl?.querySelector?.('.ytp-chrome-bottom');
+          if (chromeBottom && chromeBottom.matches(':hover')) {
+            hoveringNativeChrome = true;
+          }
+        } catch {
+          hoveringNativeChrome = false;
+        }
+      }
       return Boolean(
         this.isPointerInsideHost ||
           this.isPointerDownInsideHost ||
           this.isKeyboardFocusedInsideHost ||
           this.isQualitySwitching ||
+          hoveringNativeChrome ||
           (this.ui?.tooltip && !this.ui.tooltip.hidden)
       );
     }
 
     setIdleHidden(hidden) {
       this.isIdleHidden = Boolean(hidden);
-      if (!this.hostEl) return;
-      if (this.isIdleHidden) {
-        this.hostEl.dataset.yqcIdle = 'true';
+      if (this.hostEl) {
+        if (this.isIdleHidden) {
+          this.hostEl.dataset.yqcIdle = 'true';
+        } else {
+          delete this.hostEl.dataset.yqcIdle;
+        }
+      }
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (this.isVideoOnlyFullscreen && fsEl) {
+        if (this.isIdleHidden) {
+          fsEl.dataset.yqcFsAutohide = 'true';
+        } else {
+          delete fsEl.dataset.yqcFsAutohide;
+        }
       } else {
-        delete this.hostEl.dataset.yqcIdle;
+        document.querySelectorAll('[data-yqc-fs-autohide]').forEach((el) => {
+          delete el.dataset.yqcFsAutohide;
+        });
       }
     }
 
@@ -937,6 +1071,9 @@
 
     showControlsOnActivity({ force = false } = {}) {
       if (this.isEmittingKeepalive) return;
+      if (this.isVideoOnlyFullscreen) {
+        this.suppressUnavailableFullscreenNotice();
+      }
       const now = Date.now();
       const wasHidden = this.isIdleHidden;
       if (wasHidden) {
@@ -2061,11 +2198,162 @@
       }
     }
 
-    refreshContext({ applyDefaultsIfNew = false } = {}) {
+    suppressUnavailableFullscreenNotice() {
+      const active =
+        this.isVideoOnlyFullscreen &&
+        Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      const candidates = document.querySelectorAll(
+        '#movie_player .ytp-tooltip, #movie_player .ytp-popup, #movie_player .ytp-alert, #movie_player .ytp-generic-popup, ytd-popup-container tp-yt-paper-toast, tp-yt-paper-toast, [data-yqc-hidden-unavail="true"]'
+      );
+      for (const el of candidates) {
+        const text = (el.textContent || '').trim();
+        if (active && /full\s*screen\s+is\s+unavailable/i.test(text)) {
+          el.dataset.yqcHiddenUnavail = 'true';
+        } else if (el.dataset.yqcHiddenUnavail === 'true') {
+          delete el.dataset.yqcHiddenUnavail;
+        }
+      }
+    }
+
+    async enterFullscreenForPlayer(player) {
+      if (!player || document.fullscreenElement || document.webkitFullscreenElement) {
+        return false;
+      }
+      // Request fullscreen directly on #movie_player (not YouTube's outer page wrapper)
+      // so ONLY the video screen enters fullscreen without YouTube header/comments.
+      if (typeof player.requestFullscreen === 'function') {
+        this.isVideoOnlyFullscreen = true;
+        try {
+          await player.requestFullscreen();
+          const activeFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+          this.isVideoOnlyFullscreen = activeFs;
+          if (activeFs) {
+            window.dispatchEvent(new Event('resize'));
+            this.suppressUnavailableFullscreenNotice();
+            this.scheduleIdleHide();
+            for (const delay of [80, 240]) {
+              setTimeout(() => {
+                if (this.lifecycleAbort?.signal.aborted) return;
+                this.suppressUnavailableFullscreenNotice();
+                window.dispatchEvent(new Event('resize'));
+              }, delay);
+            }
+          }
+          return activeFs;
+        } catch {
+          this.isVideoOnlyFullscreen = false;
+          return false;
+        }
+      }
+      if (typeof player.webkitRequestFullscreen === 'function') {
+        this.isVideoOnlyFullscreen = true;
+        try {
+          player.webkitRequestFullscreen();
+          const activeFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+          this.isVideoOnlyFullscreen = activeFs;
+          if (activeFs) {
+            window.dispatchEvent(new Event('resize'));
+            this.suppressUnavailableFullscreenNotice();
+            this.scheduleIdleHide();
+          }
+          return activeFs;
+        } catch {
+          this.isVideoOnlyFullscreen = false;
+          return false;
+        }
+      }
+      return false;
+    }
+
+    async exitVideoOnlyFullscreen() {
+      this.isVideoOnlyFullscreen = false;
+      this.setIdleHidden(false);
+      this.suppressUnavailableFullscreenNotice();
+      try {
+        if (document.fullscreenElement && typeof document.exitFullscreen === 'function') {
+          await document.exitFullscreen();
+          return true;
+        }
+        if (document.webkitFullscreenElement && typeof document.webkitExitFullscreen === 'function') {
+          document.webkitExitFullscreen();
+          return true;
+        }
+      } catch {
+        return false;
+      }
+      return false;
+    }
+
+    maybeAutoFullscreen() {
+      const settings = this.settingsStore.settings;
+      if (!settings.autoFullscreen) {
+        return false;
+      }
+      if (typeof location !== 'object' || !location.pathname.startsWith('/watch')) {
+        return false;
+      }
+      const key = this.getVideoKey();
+      if (!key || !key.startsWith('watch:') || this.autoFullscreenAttemptedForKey === key) {
+        return false;
+      }
+
+      const pending = this.pendingAutoFullscreen;
+      const hasRecentClick =
+        Boolean(pending) &&
+        Date.now() - pending.at <= 5000 &&
+        (!pending.key || pending.key === key);
+
+      const hasUserActivation =
+        typeof navigator === 'undefined' ||
+        !navigator.userActivation ||
+        navigator.userActivation.isActive;
+
+      if (!hasRecentClick && !(this.canAutoFullscreenOnSpa && hasUserActivation)) {
+        return false;
+      }
+      if (!hasUserActivation) {
+        return false;
+      }
+
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        this.autoFullscreenAttemptedForKey = key;
+        this.pendingAutoFullscreen = null;
+        this.canAutoFullscreenOnSpa = false;
+        return false;
+      }
+
+      const player =
+        document.getElementById('movie_player') ||
+        document.querySelector('.html5-video-player:not(#shorts-player)');
+      if (!player) {
+        return false;
+      }
+
+      if (player.classList?.contains('ytp-fullscreen')) {
+        this.autoFullscreenAttemptedForKey = key;
+        this.pendingAutoFullscreen = null;
+        this.canAutoFullscreenOnSpa = false;
+        return false;
+      }
+
+      this.autoFullscreenAttemptedForKey = key;
+      this.pendingAutoFullscreen = null;
+      this.canAutoFullscreenOnSpa = false;
+      void this.enterFullscreenForPlayer(player);
+      return true;
+    }
+
+    refreshContext({ applyDefaultsIfNew = false, isSpaNavigation = false, isPopstate = false } = {}) {
       this.lastUrlHref = typeof location === 'object' ? location.href : '';
+      const prevKey = this.lastVideoKey;
       const nextKey = this.getVideoKey();
-      if (nextKey !== this.lastVideoKey) {
+      if (nextKey !== prevKey) {
         this.lastVideoKey = nextKey;
+        if (isPopstate) {
+          this.canAutoFullscreenOnSpa = false;
+        } else if (isSpaNavigation && prevKey !== null && nextKey.startsWith('watch:')) {
+          this.canAutoFullscreenOnSpa = true;
+        }
         if (applyDefaultsIfNew) {
           this.appliedDefaultSpeedForKey = null;
           this.appliedDefaultQualityState = null;
@@ -2091,11 +2379,17 @@
       }
       this.ensureMounted();
       this.renderDisplayRow();
+      this.maybeAutoFullscreen();
       void this.fetchAndUpdateQualityState({ tryApplyDefaults: applyDefaultsIfNew });
     }
 
     unmountControls() {
       this.clearVideoDisplayOverrides(this.videoEl);
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        this.isVideoOnlyFullscreen = false;
+        this.setIdleHidden(false);
+        this.suppressUnavailableFullscreenNotice();
+      }
       this.pendingQualityTarget = null;
       this.isPointerInsideHost = false;
       this.isPointerDownInsideHost = false;

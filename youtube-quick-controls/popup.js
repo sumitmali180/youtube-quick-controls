@@ -9,7 +9,8 @@ const DEFAULT_SETTINGS = Object.freeze({
   enabled: true,
   defaultSpeed: 1.0,
   defaultQuality: 'auto',
-  autoApply: true
+  autoApply: true,
+  autoFullscreen: true
 });
 
 const PRESET_SPEEDS = new Set([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 3]);
@@ -17,6 +18,7 @@ const PRESET_SPEEDS = new Set([0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5
 const els = {
   enabled: document.getElementById('setting-enabled'),
   autoApply: document.getElementById('setting-auto-apply'),
+  autoFullscreen: document.getElementById('setting-auto-fullscreen'),
   defaultSpeed: document.getElementById('setting-default-speed'),
   customSpeedWrap: document.getElementById('custom-speed-wrap'),
   customSpeedInput: document.getElementById('setting-custom-speed'),
@@ -72,6 +74,7 @@ async function savePartialSettings(partial) {
 function renderSettings(settings) {
   els.enabled.checked = Boolean(settings.enabled);
   els.autoApply.checked = Boolean(settings.autoApply);
+  els.autoFullscreen.checked = Boolean(settings.autoFullscreen);
   els.defaultQuality.value = settings.defaultQuality || DEFAULT_SETTINGS.defaultQuality;
 
   const speed = sanitizeSpeed(settings.defaultSpeed) ?? DEFAULT_SETTINGS.defaultSpeed;
@@ -116,6 +119,10 @@ function bindEvents() {
 
   els.autoApply.addEventListener('change', () => {
     void persistChange({ autoApply: els.autoApply.checked });
+  });
+
+  els.autoFullscreen.addEventListener('change', () => {
+    void persistChange({ autoFullscreen: els.autoFullscreen.checked });
   });
 
   els.defaultSpeed.addEventListener('change', () => {

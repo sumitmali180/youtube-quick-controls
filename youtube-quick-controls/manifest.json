@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "YouTube Quick Controls",
-  "version": "1.3.0",
-  "description": "One-click playback speed and video quality controls directly above YouTube's Like button, including fullscreen and Shorts.",
+  "version": "1.4.0",
+  "description": "One-click display, zoom, playback speed, and quality controls above YouTube's Like button, plus video-only auto-fullscreen.",
   "permissions": [
     "storage"
   ],
