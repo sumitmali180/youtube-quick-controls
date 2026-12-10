@@ -250,9 +250,17 @@ ytd-app[dark] .yqc-root,
 
 #movie_player[data-yqc-fs-autohide='true'] .ytp-chrome-bottom,
 #movie_player[data-yqc-fs-autohide='true'] .ytp-chrome-top,
+#movie_player[data-yqc-fs-autohide='true'] [class*='ytp-title'],
+#movie_player[data-yqc-fs-autohide='true'] [class*='ytp-overlay-top'],
+#movie_player[data-yqc-fs-autohide='true'] [class*='ytp-fullscreen-metadata'],
 #movie_player[data-yqc-fs-autohide='true'] .ytp-gradient-bottom,
 #movie_player[data-yqc-fs-autohide='true'] .ytp-gradient-top,
-#movie_player[data-yqc-fs-autohide='true'] .ytp-fullscreen-quick-actions {
+#movie_player[data-yqc-fs-autohide='true'] .ytp-fullscreen-quick-actions,
+#movie_player[data-yqc-fs-autohide='true'] .ytp-overlays-container > :not(.ytp-caption-window-container):not(.caption-window),
+#movie_player[data-yqc-fs-autohide='true'] .ytp-cards-button,
+#movie_player[data-yqc-fs-autohide='true'] .ytp-cards-teaser,
+#movie_player[data-yqc-fs-autohide='true'] .ytp-watermark,
+#movie_player[data-yqc-fs-autohide='true'] .iv-branding {
   opacity: 0 !important;
   pointer-events: none !important;
 }
@@ -260,9 +268,17 @@ ytd-app[dark] .yqc-root,
 @media (prefers-reduced-motion: no-preference) {
   #movie_player[data-yqc-fs-autohide='true'] .ytp-chrome-bottom,
   #movie_player[data-yqc-fs-autohide='true'] .ytp-chrome-top,
+  #movie_player[data-yqc-fs-autohide='true'] [class*='ytp-title'],
+  #movie_player[data-yqc-fs-autohide='true'] [class*='ytp-overlay-top'],
+  #movie_player[data-yqc-fs-autohide='true'] [class*='ytp-fullscreen-metadata'],
   #movie_player[data-yqc-fs-autohide='true'] .ytp-gradient-bottom,
   #movie_player[data-yqc-fs-autohide='true'] .ytp-gradient-top,
-  #movie_player[data-yqc-fs-autohide='true'] .ytp-fullscreen-quick-actions {
+  #movie_player[data-yqc-fs-autohide='true'] .ytp-fullscreen-quick-actions,
+  #movie_player[data-yqc-fs-autohide='true'] .ytp-overlays-container > :not(.ytp-caption-window-container):not(.caption-window),
+  #movie_player[data-yqc-fs-autohide='true'] .ytp-cards-button,
+  #movie_player[data-yqc-fs-autohide='true'] .ytp-cards-teaser,
+  #movie_player[data-yqc-fs-autohide='true'] .ytp-watermark,
+  #movie_player[data-yqc-fs-autohide='true'] .iv-branding {
     transition: opacity 280ms ease-in !important;
   }
 }
